@@ -588,6 +588,7 @@ class Stocks(SyncAPIResource):
         start_time: str | None = None,
         end_time: str | None = None,
         window_limit: int | None = None,
+        quote_type:str = 'EQUITY',
     ) -> StockKlineCSResponse:
         """Query stock daily K-line cross sectional data.
 
@@ -595,6 +596,7 @@ class Stocks(SyncAPIResource):
         ----------
         market : str, optional
             Target market code.
+        quote_type: EQUTIY/STOCK ETF
         symbol_suffix : str, optional
             Suffix filter for symbols.
         symbols : str, optional
@@ -608,7 +610,7 @@ class Stocks(SyncAPIResource):
         window_limit : int, optional
             Number of recent bars per stock.
         """
-        params: dict[str, Any] = {}
+        params: dict[str, Any] = {"quote_type":quote_type}
         if market is not None:
             params["market"] = market
         if symbol_suffix is not None:
@@ -1498,6 +1500,7 @@ class AsyncStocks(AsyncAPIResource):
         start_time: str | None = None,
         end_time: str | None = None,
         window_limit: int | None = None,
+        quote_type:str = 'EQUITY',
     ) -> StockKlineCSResponse:
         """Query stock daily K-line cross sectional data asynchronously.
 
@@ -1505,6 +1508,7 @@ class AsyncStocks(AsyncAPIResource):
         ----------
         market : str, optional
             Target market code.
+        quote_type: EQUTIY/STOCK ETF
         symbol_suffix : str, optional
             Suffix filter for symbols.
         symbols : str, optional
@@ -1518,7 +1522,7 @@ class AsyncStocks(AsyncAPIResource):
         window_limit : int, optional
             Number of recent bars per stock.
         """
-        params: dict[str, Any] = {}
+        params: dict[str, Any] = {"quote_type":quote_type}
         if market is not None:
             params["market"] = market
         if symbol_suffix is not None:
