@@ -82,6 +82,7 @@ async def test_market_data(client):
 async def test_macro(client):
     await run_safe(client.macro.news.get(sector="Tech"))
     await run_safe(client.macro.metrics.get(indicator_key="GDP"))
+    await run_safe(client.macro.metrics_meta.get(country="all"))
     await run_safe(client.macro.sentiments.get(lookback=30))
 
 

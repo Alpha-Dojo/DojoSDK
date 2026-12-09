@@ -5,6 +5,7 @@ from dojo.resources.base import SyncAPIResource, AsyncAPIResource
 from dojo.types.models import (
     MacroNewsResponse,
     MacroMetricsResponse,
+    MacroMetricsMetaResponse,
     MacroSentimentResponse,
 )
 
@@ -87,6 +88,8 @@ class MacroMetrics(SyncAPIResource):
         order_type: str | None = None,
         include_fields: List[str] | None = None,
         indicator_key: str | None = None,
+        country: str | None = "all",
+        is_active: bool | None = None,
         lookback: int | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
@@ -109,6 +112,11 @@ class MacroMetrics(SyncAPIResource):
             Specific fields to return.
         indicator_key : str, optional
             Specific macro indicator key to filter (e.g. CPI).
+        country : str, optional
+            Filter indicators by country code (e.g. ``us``), or ``all`` to
+            return indicators for every country. Defaults to ``all``.
+        is_active : bool, optional
+            Filter by whether the indicator is active.
         lookback : int, optional
             Lookback window limit size.
         start_date : str, optional
@@ -131,6 +139,10 @@ class MacroMetrics(SyncAPIResource):
             params["include_fields"] = include_fields
         if indicator_key is not None:
             params["indicator_key"] = indicator_key
+        if country is not None:
+            params["country"] = country
+        if is_active is not None:
+            params["is_active"] = is_active
         if lookback is not None:
             params["lookback"] = lookback
         if start_date is not None:
@@ -138,6 +150,27 @@ class MacroMetrics(SyncAPIResource):
         if end_date is not None:
             params["end_date"] = end_date
         return self._get("/api/qdata/v1/macro/metrics", cast_to=MacroMetricsResponse, options={"params": params})
+
+
+class MacroMetricsMeta(SyncAPIResource):
+
+    def get(
+        self,
+        *,
+        country: str | None = None,
+    ) -> MacroMetricsMetaResponse:
+        """Retrieves metadata for macro indicators.
+
+        Parameters
+        ----------
+        country : str, optional
+            Filter indicators by country code (e.g. ``us``), or ``all`` to
+            return indicators for every country.
+        """
+        params: dict[str, Any] = {}
+        if country is not None:
+            params["country"] = country
+        return self._get("/api/qdata/v1/macro/metrics-meta", cast_to=MacroMetricsMetaResponse, options={"params": params})
 
 
 class MacroSentiments(SyncAPIResource):
@@ -206,6 +239,7 @@ class Macro(SyncAPIResource):
         super().__init__(client, is_raw=is_raw)
         self.news = MacroNews(client, is_raw=is_raw)
         self.metrics = MacroMetrics(client, is_raw=is_raw)
+        self.metrics_meta = MacroMetricsMeta(client, is_raw=is_raw)
         self.sentiments = MacroSentiments(client, is_raw=is_raw)
 
 
@@ -287,6 +321,8 @@ class AsyncMacroMetrics(AsyncAPIResource):
         order_type: str | None = None,
         include_fields: List[str] | None = None,
         indicator_key: str | None = None,
+        country: str | None = "all",
+        is_active: bool | None = None,
         lookback: int | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
@@ -309,6 +345,11 @@ class AsyncMacroMetrics(AsyncAPIResource):
             Specific fields to return.
         indicator_key : str, optional
             Specific macro indicator key to filter (e.g. CPI).
+        country : str, optional
+            Filter indicators by country code (e.g. ``us``), or ``all`` to
+            return indicators for every country. Defaults to ``all``.
+        is_active : bool, optional
+            Filter by whether the indicator is active.
         lookback : int, optional
             Lookback window limit size.
         start_date : str, optional
@@ -331,6 +372,10 @@ class AsyncMacroMetrics(AsyncAPIResource):
             params["include_fields"] = include_fields
         if indicator_key is not None:
             params["indicator_key"] = indicator_key
+        if country is not None:
+            params["country"] = country
+        if is_active is not None:
+            params["is_active"] = is_active
         if lookback is not None:
             params["lookback"] = lookback
         if start_date is not None:
@@ -338,6 +383,27 @@ class AsyncMacroMetrics(AsyncAPIResource):
         if end_date is not None:
             params["end_date"] = end_date
         return await self._get("/api/qdata/v1/macro/metrics", cast_to=MacroMetricsResponse, options={"params": params})
+
+
+class AsyncMacroMetricsMeta(AsyncAPIResource):
+
+    async def get(
+        self,
+        *,
+        country: str | None = None,
+    ) -> MacroMetricsMetaResponse:
+        """Retrieves metadata for macro indicators asynchronously.
+
+        Parameters
+        ----------
+        country : str, optional
+            Filter indicators by country code (e.g. ``us``), or ``all`` to
+            return indicators for every country.
+        """
+        params: dict[str, Any] = {}
+        if country is not None:
+            params["country"] = country
+        return await self._get("/api/qdata/v1/macro/metrics-meta", cast_to=MacroMetricsMetaResponse, options={"params": params})
 
 
 class AsyncMacroSentiments(AsyncAPIResource):
@@ -406,4 +472,5 @@ class AsyncMacro(AsyncAPIResource):
         super().__init__(client, is_raw=is_raw)
         self.news = AsyncMacroNews(client, is_raw=is_raw)
         self.metrics = AsyncMacroMetrics(client, is_raw=is_raw)
+        self.metrics_meta = AsyncMacroMetricsMeta(client, is_raw=is_raw)
         self.sentiments = AsyncMacroSentiments(client, is_raw=is_raw)

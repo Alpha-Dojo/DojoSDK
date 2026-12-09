@@ -148,6 +148,25 @@ class MacroMetricsResponse(DojoModel):
     metrics: List[Dict[str, Any]]
 
 
+class MacroMetricMetaItem(DojoModel):
+    country: str | None = None
+    indicator_key: str | None = None
+    indicator_name: str | None = None
+    category: str | None = None
+    update_frequency: str | None = None
+    data_source: str | None = None
+    unit: str | None = None
+    description: str | None = None
+    seasonal_adjustment: str | None = None
+    series_id: str | None = None
+    is_active: bool | None = None
+
+
+class MacroMetricsMetaResponse(DojoModel):
+    total_num: int
+    data: List[MacroMetricMetaItem]
+
+
 class MacroSentimentResponse(DojoModel):
     sentiments: List[Dict[str, Any]]
 
