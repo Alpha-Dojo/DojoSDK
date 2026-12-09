@@ -148,6 +148,25 @@ class MacroMetricsResponse(DojoModel):
     metrics: List[Dict[str, Any]]
 
 
+class MacroMetricMetaItem(DojoModel):
+    country: str | None = None
+    indicator_key: str | None = None
+    indicator_name: str | None = None
+    category: str | None = None
+    update_frequency: str | None = None
+    data_source: str | None = None
+    unit: str | None = None
+    description: str | None = None
+    seasonal_adjustment: str | None = None
+    series_id: str | None = None
+    is_active: bool | None = None
+
+
+class MacroMetricsMetaResponse(DojoModel):
+    total_num: int
+    data: List[MacroMetricMetaItem]
+
+
 class MacroSentimentResponse(DojoModel):
     sentiments: List[Dict[str, Any]]
 
@@ -322,6 +341,20 @@ class StockKlineResponseItem(DojoModel):
     dividends: float | None = None
     splits: float | None = None
 
+class StockKlineResponseItemV2(DojoModel):
+    kline_t: str | None = None
+    bar_time: str
+    open: float | None = None
+    high: float | None = None
+    low: float | None = None
+    close: float | None = None
+    vol: float | None = None
+    amount: float | None = None
+    change_p: float | None = None
+    tr: float | None = None
+    adj_factor_cum: float | None = 1.0
+    dividends: float | None = None
+    splits: float | None = None
 
 class Kline(StockKlineResponseItem):
     """One stock K-line row returned by the snapshot-aware batch API."""
@@ -334,12 +367,12 @@ class KlineBatchResult(DojoModel):
 
 class StockKlineResponse(DojoModel):
     total_num: int
-    data: Union[List[StockKlineResponseItem], Dict[str, List[StockKlineResponseItem]]]
+    data: Union[List[StockKlineResponseItem], Dict[str, List[StockKlineResponseItemV2]]]
 
 
 class StockKlineCSResponse(DojoModel):
     total_num: int
-    data: List[Dict[str, Any]]
+    data: Dict[str,List[Dict[str,Any]]] | List[Dict[str, Any]]
 
 
 class StockMarketSummaryResponse(DojoModel):
