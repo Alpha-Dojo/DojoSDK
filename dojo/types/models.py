@@ -668,6 +668,7 @@ class ResearchTimelineResponse(ResearchTimelineItem):
 
 class ResearchResultSnapshotRequest(ResearchRequestModel):
     research_uid: str | None = None
+    generation_source: Literal["ai", "manual"] = "ai"
     source_lang: str | None = Field(default=None, max_length=32, pattern=r"^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$")
     task_name: str
     title: str = Field(default="", max_length=512)
@@ -685,6 +686,10 @@ class ResearchResultSnapshotRequest(ResearchRequestModel):
     extra: Dict[str, Any] = Field(default_factory=dict)
 
 
+class ResearchResultSourceUpdateRequest(ResearchRequestModel):
+    generation_source: Literal["ai", "manual"]
+
+
 class ResearchCreateRequest(ResearchRequestModel):
     research_uid: str
     research_type: str | None = Field(default=None, max_length=64)
@@ -696,12 +701,14 @@ class ResearchCreateRequest(ResearchRequestModel):
     impact: Literal["medium", "high", "severe"]
     visibility: Literal["private", "public"] = "private"
     owner_user_id: str | None = None
+    generation_source: Literal["ai", "manual"] = "ai"
     timeline_source: Literal["producer", "manual"] = "producer"
     extra: Dict[str, Any] = Field(default_factory=dict)
     initial_result: ResearchResultSnapshotRequest | None = None
 
 
 class ResearchUpdateRequest(ResearchRequestModel):
+    generation_source: Literal["ai", "manual"] = "ai"
     research_type: str | None = Field(default=None, max_length=64)
     title: str | None = Field(default=None, min_length=1, max_length=512)
     description: str | None = Field(default=None, min_length=1)
@@ -731,6 +738,7 @@ class ResearchSectorResponse(DojoModel):
 
 
 class ResearchResultResponse(DojoModel):
+    generation_source: Literal["ai", "manual"] = "ai"
     result_id: int
     research_uid: str
     task_name: str
@@ -749,6 +757,7 @@ class ResearchResultResponse(DojoModel):
 
 
 class ResearchCardResponse(DojoModel):
+    generation_source: Literal["ai", "manual"] = "ai"
     research_uid: str
     research_type: str | None = None
     title: str

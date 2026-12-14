@@ -13,6 +13,7 @@ from dojo.types.models import (
     ResearchListResponse,
     ResearchResultListResponse,
     ResearchResultSnapshotRequest,
+    ResearchResultSourceUpdateRequest,
     ResearchResultResponse,
     ResearchResultWriteResponse,
 )
@@ -45,6 +46,29 @@ ROOT_BODY = {
     "timeline_source": "producer",
     "initial_result": RESULT_BODY,
 }
+
+
+@pytest.mark.asyncio
+async def test_generation_source_write_contract():
+    sync_client = Mock()
+    async_client = Mock()
+    async_client.put = AsyncMock()
+    sync_api, async_api = Analysis(sync_client), AsyncAnalysis(async_client)
+    manual = {"generation_source": "manual"}
+    sync_api.create_market_research(body={**ROOT_BODY, **manual, "initial_result": {**RESULT_BODY, **manual}})
+    payload = sync_client.post.call_args.kwargs["options"]["json"]
+    assert payload["generation_source"] == payload["initial_result"]["generation_source"] == "manual"
+    sync_api.update_market_research("r", body=manual)
+    assert sync_client.put.call_args.kwargs["options"]["json"] == manual
+    sync_api.create_market_research_result("r", body={**RESULT_BODY, **manual})
+    assert sync_client.post.call_args.kwargs["options"]["json"]["generation_source"] == "manual"
+    sync_api.update_market_research_result("r", 1, body=ResearchResultSourceUpdateRequest(**manual))
+    await async_api.update_market_research_result("r", 1, body=manual)
+    assert sync_client.put.call_args.kwargs["options"]["json"] == async_client.put.call_args.kwargs["options"]["json"] == manual
+    sync_api.update_market_research_result("r", 1, body=RESULT_BODY)
+    assert "generation_source" not in sync_client.put.call_args.kwargs["options"]["json"]
+    with pytest.raises(ValidationError):
+        sync_api.update_market_research_result("r", 1, body={"generation_source": None})
 
 
 def test_result_metadata_defaults_and_response_parsing() -> None:

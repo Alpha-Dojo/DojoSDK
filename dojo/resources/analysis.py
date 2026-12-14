@@ -24,6 +24,7 @@ from dojo.types.models import (
     PublicResearchListResponse,
     ResearchResultListResponse,
     ResearchResultSnapshotRequest,
+    ResearchResultSourceUpdateRequest,
     ResearchResultWriteResponse,
     ResearchTimelineReplaceRequest,
     SectorL2EventCreateRequest,
@@ -36,14 +37,24 @@ from dojo.types.models import (
 
 
 def _research_write_payload(request: ResearchCreateRequest | ResearchResultSnapshotRequest) -> dict[str, Any]:
-    exclude: dict[str, set[str]] | set[str] | None = None
+    exclude = {}
+    if "generation_source" not in request.model_fields_set:
+        exclude["generation_source"] = True
     if isinstance(request, ResearchCreateRequest):
         initial_result = request.initial_result
-        if initial_result is not None and "source_lang" not in initial_result.model_fields_set:
-            exclude = {"initial_result": {"source_lang"}}
+        if initial_result is not None:
+            exclude["initial_result"] = {name for name in ("source_lang", "generation_source") if name not in initial_result.model_fields_set}
     elif "source_lang" not in request.model_fields_set:
-        exclude = {"source_lang"}
+        exclude["source_lang"] = True
     return model_dump(request, exclude_none=False, exclude=exclude)
+
+
+def _research_result_update_payload(body: ResearchResultSnapshotRequest | ResearchResultSourceUpdateRequest | dict[str, Any]) -> dict[str, Any]:
+    if isinstance(body, ResearchResultSourceUpdateRequest) or isinstance(body, dict) and set(body) == {"generation_source"}:
+        request = body if isinstance(body, ResearchResultSourceUpdateRequest) else model_validate(ResearchResultSourceUpdateRequest, body)
+        return model_dump(request)
+    request = body if isinstance(body, ResearchResultSnapshotRequest) else model_validate(ResearchResultSnapshotRequest, body)
+    return _research_write_payload(request)
 
 
 class Analysis(SyncAPIResource):
@@ -329,14 +340,13 @@ class Analysis(SyncAPIResource):
         research_uid: str,
         result_id: int,
         *,
-        body: ResearchResultSnapshotRequest | dict[str, Any],
+        body: ResearchResultSnapshotRequest | ResearchResultSourceUpdateRequest | dict[str, Any],
     ) -> ResearchResultWriteResponse:
-        """Correct a result with a complete snapshot. Keep its job_run_id unchanged."""
-        request = body if isinstance(body, ResearchResultSnapshotRequest) else model_validate(ResearchResultSnapshotRequest, body)
+        """Correct a complete snapshot or update its generation source."""
         return self._put(
             f"/api/qdata/v1/analysis/research/{research_uid}/results/{result_id}",
             cast_to=ResearchResultWriteResponse,
-            options={"json": _research_write_payload(request)},
+            options={"json": _research_result_update_payload(body)},
         )
 
     def replace_market_research_timeline(
@@ -955,14 +965,13 @@ class AsyncAnalysis(AsyncAPIResource):
         research_uid: str,
         result_id: int,
         *,
-        body: ResearchResultSnapshotRequest | dict[str, Any],
+        body: ResearchResultSnapshotRequest | ResearchResultSourceUpdateRequest | dict[str, Any],
     ) -> ResearchResultWriteResponse:
-        """Correct a result with a complete snapshot. Keep its job_run_id unchanged."""
-        request = body if isinstance(body, ResearchResultSnapshotRequest) else model_validate(ResearchResultSnapshotRequest, body)
+        """Correct a complete snapshot or update its generation source."""
         return await self._put(
             f"/api/qdata/v1/analysis/research/{research_uid}/results/{result_id}",
             cast_to=ResearchResultWriteResponse,
-            options={"json": _research_write_payload(request)},
+            options={"json": _research_result_update_payload(body)},
         )
 
     async def replace_market_research_timeline(
