@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from typing_extensions import deprecated
 from dojo.resources.base import SyncAPIResource, AsyncAPIResource
 from dojo.types.models import (
     ConceptInfoResponse,
@@ -11,6 +12,7 @@ from dojo.types.models import (
 
 class Concepts(SyncAPIResource):
 
+    @deprecated("get_info is deprecated; It will be removed soon.")
     def get_info(self, *, source: str | None = None, market: str | None = None) -> ConceptInfoResponse:
         """Retrieves general concept lists and information.
 
@@ -28,6 +30,7 @@ class Concepts(SyncAPIResource):
             params["market"] = market
         return self._get("/api/qdata/v1/concepts", cast_to=ConceptInfoResponse, options={"params": params})
 
+    @deprecated("get_constituents is deprecated; It will be removed soon.")
     def get_constituents(
         self,
         *,
@@ -55,6 +58,7 @@ class Concepts(SyncAPIResource):
             params["concept_id"] = concept_id
         return self._get("/api/qdata/v1/concepts/constituents", cast_to=ConceptConstituentsResponse, options={"params": params})
 
+    @deprecated("get_quote is deprecated; It will be removed soon.")
     def get_quote(
         self,
         *,
@@ -85,6 +89,7 @@ class Concepts(SyncAPIResource):
 
 class AsyncConcepts(AsyncAPIResource):
 
+    @deprecated("get_info is deprecated; It will be removed soon.")
     async def get_info(self, *, source: str | None = None, market: str | None = None) -> ConceptInfoResponse:
         """Retrieves general concept lists and information asynchronously.
 
@@ -102,6 +107,7 @@ class AsyncConcepts(AsyncAPIResource):
             params["market"] = market
         return await self._get("/api/qdata/v1/concepts", cast_to=ConceptInfoResponse, options={"params": params})
 
+    @deprecated("get_constituents is deprecated; It will be removed soon.")
     async def get_constituents(
         self,
         *,
@@ -129,6 +135,7 @@ class AsyncConcepts(AsyncAPIResource):
             params["concept_id"] = concept_id
         return await self._get("/api/qdata/v1/concepts/constituents", cast_to=ConceptConstituentsResponse, options={"params": params})
 
+    @deprecated("get_quote is deprecated; It will be removed soon.")
     async def get_quote(
         self,
         *,

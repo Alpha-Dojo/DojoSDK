@@ -368,8 +368,7 @@ def test_offline_benchmark_kline_multi_symbol(monkeypatch) -> None:
     df["index_symbol"] = df.symbol
     df = df.set_index("index_symbol")
 
-    monkeypatch.setattr(ds, "fetch_df", lambda path: df)
-
+    monkeypatch.setattr(ds, "fetch_df", lambda *, path, params=None, refresh=False: df)
     # Test multi-symbol fetch with limit=1
     res = ds.fetch(
         method="GET",
