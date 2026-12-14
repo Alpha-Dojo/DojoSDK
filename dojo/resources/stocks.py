@@ -1,8 +1,8 @@
 from __future__ import annotations
 from datetime import datetime,date
 from typing import Any, List, Literal
+from typing_extensions import deprecated
 import warnings
-
 import anyio
 import pandas as pd
 from dojo._compat import model_dump
@@ -36,6 +36,7 @@ from dojo.types.models import (
 
 class Stocks(SyncAPIResource):
 
+    @deprecated("get_competitors is deprecated; It will be removed soon.")
     def get_competitors(self, *, symbol: str, limit: int | None = None) -> CompetitorsResponse:
         """Retrieves a list of competitor symbols for a stock.
 
@@ -54,7 +55,7 @@ class Stocks(SyncAPIResource):
             cast_to=CompetitorsResponse,
             options={"params": params},
         )
-
+    @deprecated("get_risk_metrics is deprecated; It will be removed soon.")
     def get_risk_metrics(
         self,
         *,
@@ -113,7 +114,7 @@ class Stocks(SyncAPIResource):
             cast_to=RiskMetricsResponse,
             options={"params": params},
         )
-
+    @deprecated("get_market_history is deprecated; It will be removed soon.")
     def get_market_history(
         self,
         *,
@@ -216,6 +217,7 @@ class Stocks(SyncAPIResource):
             options={"json": body},
         )
 
+    @deprecated("get_financials is deprecated; It will be removed soon.")
     def get_financials(
         self,
         *,
@@ -283,6 +285,7 @@ class Stocks(SyncAPIResource):
             options={"params": params},
         )
 
+    @deprecated("get_info is deprecated; use get_ystock_info instead. It will be removed soon.")
     def get_info(self, *, symbol: str | None = None) -> StockInfoResponse:
         """Retrieves general stock basic info.
 
@@ -331,6 +334,7 @@ class Stocks(SyncAPIResource):
 
     news = get_news
 
+    @deprecated("get_sentiments is deprecated; It will be removed soon.")
     def get_sentiments(
         self,
         *,
@@ -693,6 +697,7 @@ class Stocks(SyncAPIResource):
             options={"params": params},
         )
 
+    @deprecated("get_stocks_market_summary is deprecated; It will be removed soon.")
     def get_stocks_market_summary(
         self,
         *,
@@ -948,6 +953,7 @@ class Stocks(SyncAPIResource):
 
 class AsyncStocks(AsyncAPIResource):
 
+    @deprecated("get_competitors is deprecated; It will be removed soon.")
     async def get_competitors(self, *, symbol: str, limit: int | None = None) -> CompetitorsResponse:
         """Retrieves competitor symbols list for a stock asynchronously.
 
@@ -967,6 +973,7 @@ class AsyncStocks(AsyncAPIResource):
             options={"params": params},
         )
 
+    @deprecated("get_risk_metrics is deprecated; It will be removed soon.")
     async def get_risk_metrics(
         self,
         *,
@@ -1026,6 +1033,7 @@ class AsyncStocks(AsyncAPIResource):
             options={"params": params},
         )
 
+    @deprecated("get_market_history is deprecated; It will be removed soon.")
     async def get_market_history(
         self,
         *,
@@ -1128,6 +1136,7 @@ class AsyncStocks(AsyncAPIResource):
             options={"json": body},
         )
 
+    @deprecated("get_financials is deprecated; It will be removed soon.")
     async def get_financials(
         self,
         *,
@@ -1195,6 +1204,7 @@ class AsyncStocks(AsyncAPIResource):
             options={"params": params},
         )
 
+    @deprecated("get_info is deprecated; use get_ystock_info instead, It will be removed soon.")
     async def get_info(self, *, symbol: str | None = None) -> StockInfoResponse:
         """Retrieves general stock basic info asynchronously.
 
@@ -1243,6 +1253,7 @@ class AsyncStocks(AsyncAPIResource):
 
     news = get_news
 
+    @deprecated("get_sentiments is deprecated; It will be removed soon.")
     async def get_sentiments(
         self,
         *,
@@ -1605,6 +1616,7 @@ class AsyncStocks(AsyncAPIResource):
             options={"params": params},
         )
 
+    @deprecated("get_stocks_market_summary is deprecated; It will be removed soon.")
     async def get_stocks_market_summary(
         self,
         *,
