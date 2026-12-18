@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+import re
 import random
 import platform
 from typing import Any, Type, TypeVar, Mapping, cast
@@ -27,8 +28,17 @@ from dojo._exceptions import (
 )
 
 from dojo.logging import logger as log
+from dojo.types.research import ResearchResponse, SignedResponse
 
 ResponseT = TypeVar("ResponseT")
+
+
+def _send_options(request: httpx.Request, anonymous: bool) -> dict[str, Any]:
+    if not anonymous:
+        return {}
+    for key in ("Authorization", "Cookie", "UserId", "OrgId"):
+        request.headers.pop(key, None)
+    return {"auth": None}
 
 
 class APIResponse:
@@ -91,9 +101,17 @@ class BaseClient:
         headers.update(self._custom_headers)
         return headers
 
-    def _check_anonymous_access(self, method: str, path: str) -> None:
-        if getattr(self, "_anonymous", False) and (method.upper() != "GET" or path != "/api/qdata/v1/analysis/public_research"):
-            raise DojoError("Anonymous clients only support GET /api/qdata/v1/analysis/public_research")
+    def _check_anonymous_access(self, method: str, path: str, params: Mapping[str, Any]) -> None:
+        if not getattr(self, "_anonymous", False):
+            return
+        public = path == "/api/qdata/v1/analysis/public_research" or re.fullmatch(
+            r"/api/qdata/v1/analysis/public_research/(?!\.{1,2}/)[A-Za-z0-9_.~%-]+/results/[1-9][0-9]*", path
+        )
+        catalog = path == "/api/qdata/v1/tags" and params.get("tag_scope", "research_topic") in (
+            "research_topic", "research_category", "investment_style"
+        )
+        if method.upper() != "GET" or not (public or catalog):
+            raise DojoError("Anonymous clients only support public research and shared tag reads")
 
     def _prepare_url(self, path: str) -> httpx.URL:
         # Merge path with base url
@@ -204,7 +222,17 @@ class BaseClient:
             if "data" in data:
                 payload = data["data"]
 
-        if getattr(self, "return_raw_data", True):
+        raw = getattr(self, "return_raw_data", True)
+        # Do not insert nulls for absent optional fields or silently construct invalid receipts.
+        if isinstance(cast_to, type) and issubclass(cast_to, ResearchResponse) and (not raw or issubclass(cast_to, SignedResponse)):
+            try:
+                parsed = model_validate(cast_to, payload)
+            except pydantic.ValidationError as err:
+                raise APIResponseValidationError(
+                    response=response if response is not None else httpx.Response(200), body=data
+                ) from err
+            return cast(ResponseT, payload if raw else parsed)
+        if raw:
             return cast(ResponseT, payload)
 
         if isinstance(cast_to, type) and issubclass(cast_to, BaseModel):
@@ -271,9 +299,9 @@ class SyncAPIClient(BaseClient):
         cast_to: Type[ResponseT],
         options: dict[str, Any] | None = None,
     ) -> ResponseT:
-        self._check_anonymous_access(method, path)
         options = options or {}
         params = {**self._custom_query, **options.get("params", {})}
+        self._check_anonymous_access(method, path, params)
         headers = {**self.default_headers, **options.get("headers", {})}
         json_data = options.get("json", None)
         timeout = options.get("timeout", httpx.USE_CLIENT_DEFAULT)
@@ -305,16 +333,14 @@ class SyncAPIClient(BaseClient):
             timeout=timeout,
         )
 
-        if getattr(self, "_anonymous", False):
-            request.headers.pop("Authorization", None)
-            request.headers.pop("Cookie", None)
+        send_options = _send_options(request, getattr(self, "_anonymous", False))
 
         retries_remaining = options.get("max_retries", self.max_retries)
         retry_count = 0
 
         while True:
             try:
-                response = self._client.send(request, auth=None) if getattr(self, "_anonymous", False) else self._client.send(request)
+                response = self._client.send(request, **send_options)
                 if self._should_retry(response) and retries_remaining > 0:
                     delay = self._calculate_retry_delay(retry_count, response)
                     time.sleep(delay)
@@ -397,9 +423,9 @@ class AsyncAPIClient(BaseClient):
         cast_to: Type[ResponseT],
         options: dict[str, Any] | None = None,
     ) -> ResponseT:
-        self._check_anonymous_access(method, path)
         options = options or {}
         params = {**self._custom_query, **options.get("params", {})}
+        self._check_anonymous_access(method, path, params)
         headers = {**self.default_headers, **options.get("headers", {})}
         json_data = options.get("json", None)
         timeout = options.get("timeout", httpx.USE_CLIENT_DEFAULT)
@@ -436,16 +462,14 @@ class AsyncAPIClient(BaseClient):
             timeout=timeout,
         )
 
-        if getattr(self, "_anonymous", False):
-            request.headers.pop("Authorization", None)
-            request.headers.pop("Cookie", None)
+        send_options = _send_options(request, getattr(self, "_anonymous", False))
 
         retries_remaining = options.get("max_retries", self.max_retries)
         retry_count = 0
 
         while True:
             try:
-                response = await self._client.send(request, auth=None) if getattr(self, "_anonymous", False) else await self._client.send(request)
+                response = await self._client.send(request, **send_options)
                 if self._should_retry(response) and retries_remaining > 0:
                     delay = self._calculate_retry_delay(retry_count, response)
                     await anyio.sleep(delay)

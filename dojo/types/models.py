@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from uuid import UUID
 from typing import Any, Dict, List, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from dojo._compat import PYDANTIC_V1
 from dojo.types.snapshot import SnapshotMetadata
+from dojo.types.research import (
+    CardMetadata, CardQuestion, PrivateTag, ResearchMarks, ResultMetadata,
+    ResultMetadataResponse, ResearchResponse, ResearchTopicTag, ResultReview, SignedReview,
+)
 
 
 class DojoModel(BaseModel):
@@ -644,6 +649,14 @@ class ResearchRequestModel(DojoModel):
         class Config:
             extra = "forbid"
 
+    @field_validator("extra", check_fields=False)
+    @classmethod
+    def check_research_extra(cls, value):
+        reserved = {"card_metadata", "result_metadata", "result_review", "signing", "signed_revision"}
+        if reserved.intersection(value or {}):
+            raise ValueError("Research fields cannot be stored in extra")
+        return value
+
 
 class ResearchObservationWindow(DojoModel):
     start_date: str
@@ -666,7 +679,20 @@ class ResearchTimelineResponse(ResearchTimelineItem):
     position: int
 
 
-class ResearchResultSnapshotRequest(ResearchRequestModel):
+class ResearchResultSnapshotRequest(ResearchRequestModel, ResearchMarks):
+    result_metadata: ResultMetadata | None = None
+    review: SignedReview | None = None
+    expected_revision: int | None = Field(default=None, strict=True, gt=0)
+    generation_source: Literal["ai", "manual"] | None = None
+
+    @model_validator(mode="after")
+    def check_review(self):
+        if any(k in self.model_fields_set and getattr(self, k) is None for k in ("result_metadata", "review", "generation_source")):
+            raise ValueError("Omit unset research metadata, review or generation_source")
+        if self.expected_revision is not None and not self.review:
+            raise ValueError("expected_revision requires a signed append")
+        return self
+
     research_uid: str | None = None
     source_lang: str | None = Field(default=None, max_length=32, pattern=r"^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$")
     task_name: str
@@ -686,31 +712,62 @@ class ResearchResultSnapshotRequest(ResearchRequestModel):
 
 
 class ResearchCreateRequest(ResearchRequestModel):
-    research_uid: str
+    research_uid: str = Field(min_length=1, max_length=128)
+    generation_source: Literal["ai", "manual"] = "ai"
     research_type: str | None = Field(default=None, max_length=64)
     title: str
     description: str
-    observation_window: ResearchObservationWindow
-    sector_id: int
-    status: Literal["tracking", "near_resolution"] = "tracking"
-    impact: Literal["medium", "high", "severe"]
+    observation_window: ResearchObservationWindow | None = None
+    sector_id: int | None = Field(default=None, gt=0)
+    status: Literal["tracking", "untracked"] = "untracked"
+    impact: Literal["medium", "high", "severe"] | None = None
+    card_metadata: CardMetadata | None = None
     visibility: Literal["private", "public"] = "private"
     owner_user_id: str | None = None
     timeline_source: Literal["producer", "manual"] = "producer"
     extra: Dict[str, Any] = Field(default_factory=dict)
     initial_result: ResearchResultSnapshotRequest | None = None
 
+    @model_validator(mode="after")
+    def check_card(self):
+        if "card_metadata" in self.model_fields_set and self.card_metadata is None:
+            raise ValueError("Omit card_metadata instead of sending null")
+        if self.initial_result:
+            if self.observation_window != self.initial_result.observation_window:
+                raise ValueError("initial_result requires the same observation_window as its card")
+            self.initial_result.check_write(update=False)
+            if self.initial_result.review and (not self.card_metadata or self.visibility != "private"):
+                raise ValueError("Signed creation requires card_metadata and a private card")
+        return self
+
 
 class ResearchUpdateRequest(ResearchRequestModel):
+    generation_source: Literal["ai", "manual"] = "ai"
+    card_metadata: CardQuestion | None = None
+    user_tag_ids: list[UUID] | None = Field(default=None, max_length=16)
     research_type: str | None = Field(default=None, max_length=64)
     title: str | None = Field(default=None, min_length=1, max_length=512)
     description: str | None = Field(default=None, min_length=1)
     observation_window: ResearchObservationWindow | None = None
     sector_id: int | None = Field(default=None, gt=0)
-    status: Literal["tracking", "near_resolution"] | None = None
+    status: Literal["tracking", "untracked"] | None = None
     impact: Literal["medium", "high", "severe"] | None = None
     visibility: Literal["private", "public"] | None = None
     extra: Dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def check_fields(self):
+        fields = self.model_fields_set
+        if not fields:
+            raise ValueError("Empty card update")
+        if "user_tag_ids" in fields:
+            if fields != {"user_tag_ids"}:
+                raise ValueError("Personal tags require a separate update")
+            if self.user_tag_ids is None or len(set(self.user_tag_ids)) != len(self.user_tag_ids):
+                raise ValueError("Expected distinct tag IDs")
+        if "card_metadata" in fields and self.card_metadata is None:
+            raise ValueError("Omit card_metadata instead of sending null")
+        return self
 
 
 class ResearchTimelineReplaceRequest(ResearchRequestModel):
@@ -730,7 +787,15 @@ class ResearchSectorResponse(DojoModel):
     extra: Dict[str, Any] = Field(default_factory=dict)
 
 
-class ResearchResultResponse(DojoModel):
+class ResearchResultResponse(DojoModel, ResearchResponse):
+    result_review: ResultReview | None = None
+    generation_source: Literal["ai", "manual"] | None = None
+    result_metadata: ResultMetadataResponse | None = None
+    tags: list[ResearchTopicTag] = Field(default_factory=list)
+    is_insight: bool = False
+    can_edit_tags: bool = False
+    thumbnail_url: str | None = None
+    content_language: str | None = None
     result_id: int
     research_uid: str
     task_name: str
@@ -739,7 +804,7 @@ class ResearchResultResponse(DojoModel):
     observation_window: ResearchObservationWindow
     probability_tier: str | None = None
     probability_pct: int | None = None
-    outcome: str | None = Field(description="HTML version of the research report when selected.")
+    outcome: str | None = Field(default=None, description="HTML version of the research report when selected.")
     outcome_markdown: str | None = Field(default="", description="Markdown version of the same research report when selected.")
     thumbnail_base64: str | None = Field(default=None, description="Base64-encoded thumbnail cover image when selected.")
     generation_time: str
@@ -748,14 +813,21 @@ class ResearchResultResponse(DojoModel):
     extra: Dict[str, Any] = Field(default_factory=dict)
 
 
-class ResearchCardResponse(DojoModel):
+class ResearchCardResponse(DojoModel, ResearchResponse):
+    generation_source: Literal["ai", "manual"] | None = None
+    tags: list[ResearchTopicTag] = Field(default_factory=list)
+    has_insight: bool = False
+    card_metadata: CardQuestion | None = None
+    my_tags: list[PrivateTag] | None = None
+    signed_revision: int | None = None
+    matched_result_id: int | None = None
     research_uid: str
     research_type: str | None = None
     title: str
     description: str
     observation_window: ResearchObservationWindow | None = Field(...)
     sector_id: int | None = Field(...)
-    status: Literal["tracking", "near_resolution"]
+    status: Literal["tracking", "untracked", "near_resolution"]
     impact: Literal["medium", "high", "severe"] | None = Field(...)
     visibility: Literal["private", "public"]
     owner_user_id: str
@@ -771,7 +843,7 @@ class ResearchAggregateResponse(ResearchCardResponse):
     timeline: List[ResearchTimelineResponse] = Field(default_factory=list)
 
 
-class ResearchListResponse(DojoModel):
+class ResearchListResponse(DojoModel, ResearchResponse):
     page: int
     size: int
     total_num: int
@@ -794,13 +866,29 @@ class ResearchDeleteResponse(DojoModel):
     research_uid: str
 
 
-class ResearchResultListResponse(DojoModel):
+class ResearchResultListResponse(DojoModel, ResearchResponse):
     page: int
     size: int
     total_num: int
     total_page: int
     num: int
     data: List[ResearchResultResponse] = Field(default_factory=list)
+
+
+class ResearchResultSummaryResponse(ResearchResultResponse):
+    status: Literal["tracking", "untracked"]
+    visibility: Literal["public", "private"]
+    owner_user_id: str
+    sector_id: int | None = None
+    is_starred: bool = False
+    is_pinned: bool = False
+    star_count: int = 0
+    view_count: int = 0
+
+
+class ResearchResultSummaryListResponse(ResearchResultListResponse):
+    page_by: Literal["result"]
+    data: list[ResearchResultSummaryResponse]
 
 
 class ResearchResultWriteResponse(DojoModel):

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from dojo.resources.cache import Cache
     from dojo.resources.analysis import Analysis
     from dojo.resources.etf import Etf
+    from dojo.resources.tags import Tags
 
 from dojo.client.base import SyncAPIClient
 from dojo._exceptions import DojoError, OfflineDataNotAvailableError
@@ -53,7 +54,7 @@ class Dojo(SyncAPIClient):
             The token used to authenticate requests. If not provided, it is loaded
             from the DOJO_API_KEY environment variable.
         anonymous : bool, default False
-            Read only the public research list without credentials. Ignores API keys
+            Read public research and shared tag catalogs without credentials. Ignores API keys
             and strips Authorization/Cookie; protected operations are rejected locally.
         base_url : str, optional
             The base URL of the Dojo API. Defaults to https://api.flowhale.ai.
@@ -318,6 +319,13 @@ class Dojo(SyncAPIClient):
         from dojo.resources.market_data import Instruments
 
         return Instruments(self)
+
+    @cached_property
+    def tags(self) -> Tags:
+        """Read shared tag catalogs and manage the current user's personal tags."""
+        from dojo.resources.tags import Tags
+
+        return Tags(self)
 
     @cached_property
     def analysis(self) -> Analysis:
