@@ -560,6 +560,15 @@ class StockDataSource(HuggingFaceAttributionFactorDataSource):
     (e.g., mapping `symbols` parameter to `ticker` column filtering for `/api/qdata/v1/stock/ystock_info`).
     """
 
+    _MULTI_SYMBOL_GROUPED_PATHS = frozenset(
+        {
+            "/api/qdata/v1/stock/fin_indicators",
+            "/api/qdata/v1/stock/balance_sheet",
+            "/api/qdata/v1/stock/income_statement",
+            "/api/qdata/v1/stock/cashflow_statement",
+        }
+    )
+
     def fetch(self, *, method: str, path: str, params: dict[str, Any], json: Any | None = None) -> Any:
         params = dict(params) if params else {}
 
@@ -575,7 +584,7 @@ class StockDataSource(HuggingFaceAttributionFactorDataSource):
                     ticker_val = symbols_val
                 params["ticker"] = ticker_val
 
-        if path == "/api/qdata/v1/stock/fin_indicators":
+        if path in self._MULTI_SYMBOL_GROUPED_PATHS:
             symbols_val = params.get("symbol")
             if symbols_val is None and isinstance(json, dict):
                 symbols_val = json.get("symbol")
