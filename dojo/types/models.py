@@ -421,6 +421,21 @@ class StockMainIncomeResponse(DojoModel):
     data: List[Dict[str, Any]] | None = None
 
 
+class StockBalanceSheetStatementResponse(DojoModel):
+    total_num: int | None = None
+    data: list[dict[str, Any]] | dict[str, list[dict[str, Any]]] | None = None
+
+
+class StockIncomeStatementResponse(DojoModel):
+    total_num: int | None = None
+    data: list[dict[str, Any]] | dict[str, list[dict[str, Any]]] | None = None
+
+
+class StockCashflowStatementResponse(DojoModel):
+    total_num: int | None = None
+    data: list[dict[str, Any]] | dict[str, list[dict[str, Any]]] | None = None
+
+
 # --- Forex ---
 class ForexCurrentQuoteResponse(DojoModel):
     total_num: int

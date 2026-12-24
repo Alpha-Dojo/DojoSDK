@@ -30,8 +30,32 @@ from dojo.types.models import (
     StockFinIndicatorsResponse,
     StockFinCalendarResponse,
     StockMainIncomeResponse,
+    StockBalanceSheetStatementResponse,
+    StockIncomeStatementResponse,
+    StockCashflowStatementResponse,
     FeaturesResponse,
 )
+
+
+ReportType = Literal["accumulate", "year", "annual"]
+
+
+def _build_statement_params(
+    *,
+    symbol: str | list[str],
+    report_type: ReportType | None = None,
+    end_date: str | None = None,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    symbol_val = ",".join(symbol) if isinstance(symbol, (list, tuple, set)) else symbol
+    params: dict[str, Any] = {"symbol": symbol_val}
+    if report_type is not None:
+        params["report_type"] = report_type
+    if end_date is not None:
+        params["end_date"] = end_date
+    if limit is not None:
+        params["limit"] = limit
+    return params
 
 
 class Stocks(SyncAPIResource):
@@ -841,6 +865,120 @@ class Stocks(SyncAPIResource):
         )
 
     fin_indicators = get_fin_indicators
+
+    def get_balance_sheet_statement(
+        self,
+        *,
+        symbol: str | list[str],
+        report_type: ReportType | None = None,
+        end_date: str | None = None,
+        limit: int | None = None,
+    ) -> StockBalanceSheetStatementResponse:
+        """Retrieves balance sheet statements for one or more stocks.
+
+        Parameters
+        ----------
+        symbol : str or list of str
+            Target stock ticker, list of tickers, or comma-separated tickers
+            (up to 100 symbols).
+        report_type : str, optional
+            Report type: ``accumulate`` for cumulative reports, or ``year`` /
+            ``annual`` for annual reports.
+        end_date : str, optional
+            Return records whose financial report end date is on or before this date.
+        limit : int, optional
+            Maximum number of most recent records per symbol (server default: 1).
+        """
+        return self._get(
+            "/api/qdata/v1/stock/balance_sheet",
+            cast_to=StockBalanceSheetStatementResponse,
+            options={
+                "params": _build_statement_params(
+                    symbol=symbol,
+                    report_type=report_type,
+                    end_date=end_date,
+                    limit=limit,
+                )
+            },
+        )
+
+    balance_sheet = get_balance_sheet_statement
+
+    def get_income_statement(
+        self,
+        *,
+        symbol: str | list[str],
+        report_type: ReportType | None = None,
+        end_date: str | None = None,
+        limit: int | None = None,
+    ) -> StockIncomeStatementResponse:
+        """Retrieves income statements for one or more stocks.
+
+        Parameters
+        ----------
+        symbol : str or list of str
+            Target stock ticker, list of tickers, or comma-separated tickers
+            (up to 100 symbols).
+        report_type : str, optional
+            Report type: ``accumulate`` for cumulative reports, or ``year`` /
+            ``annual`` for annual reports.
+        end_date : str, optional
+            Return records whose financial report end date is on or before this date.
+        limit : int, optional
+            Maximum number of most recent records per symbol (server default: 1).
+        """
+        return self._get(
+            "/api/qdata/v1/stock/income_statement",
+            cast_to=StockIncomeStatementResponse,
+            options={
+                "params": _build_statement_params(
+                    symbol=symbol,
+                    report_type=report_type,
+                    end_date=end_date,
+                    limit=limit,
+                )
+            },
+        )
+
+    income_statement = get_income_statement
+
+    def get_cashflow_statement(
+        self,
+        *,
+        symbol: str | list[str],
+        report_type: ReportType | None = None,
+        end_date: str | None = None,
+        limit: int | None = None,
+    ) -> StockCashflowStatementResponse:
+        """Retrieves cash flow statements for one or more stocks.
+
+        Parameters
+        ----------
+        symbol : str or list of str
+            Target stock ticker, list of tickers, or comma-separated tickers
+            (up to 100 symbols).
+        report_type : str, optional
+            Report type: ``accumulate`` for cumulative reports, or ``year`` /
+            ``annual`` for annual reports.
+        end_date : str, optional
+            Return records whose financial report end date is on or before this date.
+        limit : int, optional
+            Maximum number of most recent records per symbol (server default: 1).
+        """
+        return self._get(
+            "/api/qdata/v1/stock/cashflow_statement",
+            cast_to=StockCashflowStatementResponse,
+            options={
+                "params": _build_statement_params(
+                    symbol=symbol,
+                    report_type=report_type,
+                    end_date=end_date,
+                    limit=limit,
+                )
+            },
+        )
+
+    cashflow_statement = get_cashflow_statement
 
     def get_fin_calendar(
         self,
@@ -1760,6 +1898,120 @@ class AsyncStocks(AsyncAPIResource):
         )
 
     fin_indicators = get_fin_indicators
+
+    async def get_balance_sheet_statement(
+        self,
+        *,
+        symbol: str | list[str],
+        report_type: ReportType | None = None,
+        end_date: str | None = None,
+        limit: int | None = None,
+    ) -> StockBalanceSheetStatementResponse:
+        """Retrieves balance sheet statements asynchronously.
+
+        Parameters
+        ----------
+        symbol : str or list of str
+            Target stock ticker, list of tickers, or comma-separated tickers
+            (up to 100 symbols).
+        report_type : str, optional
+            Report type: ``accumulate`` for cumulative reports, or ``year`` /
+            ``annual`` for annual reports.
+        end_date : str, optional
+            Return records whose financial report end date is on or before this date.
+        limit : int, optional
+            Maximum number of most recent records per symbol (server default: 1).
+        """
+        return await self._get(
+            "/api/qdata/v1/stock/balance_sheet",
+            cast_to=StockBalanceSheetStatementResponse,
+            options={
+                "params": _build_statement_params(
+                    symbol=symbol,
+                    report_type=report_type,
+                    end_date=end_date,
+                    limit=limit,
+                )
+            },
+        )
+
+    balance_sheet = get_balance_sheet_statement
+
+    async def get_income_statement(
+        self,
+        *,
+        symbol: str | list[str],
+        report_type: ReportType | None = None,
+        end_date: str | None = None,
+        limit: int | None = None,
+    ) -> StockIncomeStatementResponse:
+        """Retrieves income statements asynchronously.
+
+        Parameters
+        ----------
+        symbol : str or list of str
+            Target stock ticker, list of tickers, or comma-separated tickers
+            (up to 100 symbols).
+        report_type : str, optional
+            Report type: ``accumulate`` for cumulative reports, or ``year`` /
+            ``annual`` for annual reports.
+        end_date : str, optional
+            Return records whose financial report end date is on or before this date.
+        limit : int, optional
+            Maximum number of most recent records per symbol (server default: 1).
+        """
+        return await self._get(
+            "/api/qdata/v1/stock/income_statement",
+            cast_to=StockIncomeStatementResponse,
+            options={
+                "params": _build_statement_params(
+                    symbol=symbol,
+                    report_type=report_type,
+                    end_date=end_date,
+                    limit=limit,
+                )
+            },
+        )
+
+    income_statement = get_income_statement
+
+    async def get_cashflow_statement(
+        self,
+        *,
+        symbol: str | list[str],
+        report_type: ReportType | None = None,
+        end_date: str | None = None,
+        limit: int | None = None,
+    ) -> StockCashflowStatementResponse:
+        """Retrieves cash flow statements asynchronously.
+
+        Parameters
+        ----------
+        symbol : str or list of str
+            Target stock ticker, list of tickers, or comma-separated tickers
+            (up to 100 symbols).
+        report_type : str, optional
+            Report type: ``accumulate`` for cumulative reports, or ``year`` /
+            ``annual`` for annual reports.
+        end_date : str, optional
+            Return records whose financial report end date is on or before this date.
+        limit : int, optional
+            Maximum number of most recent records per symbol (server default: 1).
+        """
+        return await self._get(
+            "/api/qdata/v1/stock/cashflow_statement",
+            cast_to=StockCashflowStatementResponse,
+            options={
+                "params": _build_statement_params(
+                    symbol=symbol,
+                    report_type=report_type,
+                    end_date=end_date,
+                    limit=limit,
+                )
+            },
+        )
+
+    cashflow_statement = get_cashflow_statement
 
     async def get_fin_calendar(
         self,
