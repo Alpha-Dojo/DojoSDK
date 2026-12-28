@@ -29,3 +29,29 @@ research 列表、`public_research` 列表、research 详情和 result 历史查
 
 
 通用研究列表 `list_market_research(scope="starred")` 查询当前调用者收藏，支持同步/异步。scope 可取 public/mine/starred；公开列表方法仍不接收 scope。排序值为 asc/desc，不含引号。
+
+## Crypto 行情接口
+
+`client.crypto` 提供加密货币行情接口，`AsyncDojo.crypto` 提供同名的异步方法。所有接口均返回 `{"total_num": int, "data": list}`，`return_raw_data=True` 时返回原始字典，`return_raw_data=False` 时解析为对应的 Pydantic 模型：
+
+| 方法 | 路径 | 响应模型 |
+| --- | --- | --- |
+| `get_basic_info` | `GET /api/qdata/v1/crypto/basic_info` | `CryptoBasicInfoResponse` |
+| `get_ticker` | `GET /api/qdata/v1/crypto/ticker` | `CryptoTickerResponse` |
+| `get_depth` | `GET /api/qdata/v1/crypto/depth` | `CryptoDepthResponse` |
+| `get_kline` | `GET /api/qdata/v1/crypto/kline` | `CryptoKlineResponse` |
+| `get_mark_price` | `GET /api/qdata/v1/crypto/mark_price` | `CryptoMarkPriceResponse` |
+| `get_funding_rate` | `GET /api/qdata/v1/crypto/funding_rate` | `CryptoFundingRateResponse` |
+| `get_top_longshort` | `GET /api/qdata/v1/crypto/top_longshort` | `CryptoTopLongShortResponse` |
+
+参数与默认值：
+
+- 公共参数：`exchange`（必填，如 `binance`、`okx`、`bitget`）、`bz_type`（业务类型，如 `spot`、`um`、`cm`）。
+- `get_basic_info`：`symbols` 支持逗号分隔字符串（如 `"BTCUSDT,ETHUSDT"`）或列表；`limit` 默认 50。
+- `get_ticker` / `get_depth`：`symbol` 默认 `"BTCUSDT"`，`end_time` 可选，`limit` 默认 10。
+- `get_kline`：`symbol` 默认 `"BTCUSDT"`，`kline_t` 默认 `"1m"`，`start_time` / `end_time` 可选，`limit` 默认 10。
+- `get_mark_price`：`bz_type` 默认 `"um"`，`symbol` 默认 `"BTCUSDT"`，`end_time` 可选，`limit` 默认 10。
+- `get_funding_rate`：`bz_type` 默认 `"um"`，`symbol` 默认 `"BTCUSDT"`，`start_time` / `end_time` 可选，`limit` 默认 10。
+- `get_top_longshort`：`bz_type` 默认 `"um"`，`symbol` 默认 `"BTCUSDT"`，`period` 默认 `"5m"`（可选 `5m`、`15m`、`30m`、`1h`、`2h`、`4h`、`6h`、`12h`、`1d`），`end_time` 可选，`limit` 默认 100。
+
+时间参数接受 `str` 或 `datetime`，发送前按无时区 ISO 格式规范化。`get_top_longshort` 的响应字段保留服务端拼写 `net_positon`。

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from dojo.resources.cache import Cache
     from dojo.resources.analysis import Analysis
     from dojo.resources.etf import Etf
+    from dojo.resources.crypto import Crypto
 
 from dojo.client.base import SyncAPIClient
 from dojo._exceptions import DojoError, OfflineDataNotAvailableError
@@ -332,3 +333,10 @@ class Dojo(SyncAPIClient):
         from dojo.resources.etf import Etf
 
         return Etf(self)
+
+    @cached_property
+    def crypto(self) -> Crypto:
+        """Access the crypto resource namespace for cryptocurrency market data."""
+        from dojo.resources.crypto import Crypto
+
+        return Crypto(self)

@@ -30,3 +30,29 @@ Use `Dojo(anonymous=True, online=True)` or `AsyncDojo(anonymous=True, online=Tru
 
 
 Use `list_market_research(scope="starred")` for the current caller's starred research in sync or async mode. Allowed scopes are public/mine/starred; the public-only list still accepts no scope. Sort direction is asc/desc without quotes.
+
+## Crypto market data endpoints
+
+`client.crypto` provides cryptocurrency market data endpoints, and `AsyncDojo.crypto` exposes the same methods asynchronously. Every endpoint returns `{"total_num": int, "data": list}`. With `return_raw_data=True` the raw dictionary is returned; with `return_raw_data=False` the payload is parsed into the corresponding Pydantic model:
+
+| Method | Path | Response model |
+| --- | --- | --- |
+| `get_basic_info` | `GET /api/qdata/v1/crypto/basic_info` | `CryptoBasicInfoResponse` |
+| `get_ticker` | `GET /api/qdata/v1/crypto/ticker` | `CryptoTickerResponse` |
+| `get_depth` | `GET /api/qdata/v1/crypto/depth` | `CryptoDepthResponse` |
+| `get_kline` | `GET /api/qdata/v1/crypto/kline` | `CryptoKlineResponse` |
+| `get_mark_price` | `GET /api/qdata/v1/crypto/mark_price` | `CryptoMarkPriceResponse` |
+| `get_funding_rate` | `GET /api/qdata/v1/crypto/funding_rate` | `CryptoFundingRateResponse` |
+| `get_top_longshort` | `GET /api/qdata/v1/crypto/top_longshort` | `CryptoTopLongShortResponse` |
+
+Parameters and defaults:
+
+- Common parameters: `exchange` (required, e.g. `binance`, `okx`, `bitget`) and `bz_type` (business type, e.g. `spot`, `um`, `cm`).
+- `get_basic_info`: `symbols` accepts a comma-separated string (e.g. `"BTCUSDT,ETHUSDT"`) or a list; `limit` defaults to 50.
+- `get_ticker` / `get_depth`: `symbol` defaults to `"BTCUSDT"`, `end_time` is optional, and `limit` defaults to 10.
+- `get_kline`: `symbol` defaults to `"BTCUSDT"`, `kline_t` defaults to `"1m"`, `start_time` / `end_time` are optional, and `limit` defaults to 10.
+- `get_mark_price`: `bz_type` defaults to `"um"`, `symbol` defaults to `"BTCUSDT"`, `end_time` is optional, and `limit` defaults to 10.
+- `get_funding_rate`: `bz_type` defaults to `"um"`, `symbol` defaults to `"BTCUSDT"`, `start_time` / `end_time` are optional, and `limit` defaults to 10.
+- `get_top_longshort`: `bz_type` defaults to `"um"`, `symbol` defaults to `"BTCUSDT"`, `period` defaults to `"5m"` (allowed: `5m`, `15m`, `30m`, `1h`, `2h`, `4h`, `6h`, `12h`, `1d`), `end_time` is optional, and `limit` defaults to 100.
+
+Time parameters accept `str` or `datetime` and are normalized to naive ISO format before sending. The `get_top_longshort` response preserves the server field spelling `net_positon`.
