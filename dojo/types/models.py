@@ -1347,3 +1347,120 @@ class EtfCategoryResponse(BaseModel):
 class FeaturesResponse(BaseModel):
     total_num: int = Field(default=0, description="Total number of stocks match screen conditions.")
     data: dict[str, list[dict]] = Field(default_factory=dict, description="List of stock features for each symbol")
+
+
+# --- Crypto ---
+class CryptoSymbolInfo(DojoModel):
+    exchange: str
+    bz_type: str
+    symbol: str
+    status: str
+    json_info: Dict[str, Any] = Field(default_factory=dict)
+
+
+class CryptoBasicInfoResponse(DojoModel):
+    total_num: int
+    data: List[CryptoSymbolInfo]
+
+
+class CryptoTickerItem(DojoModel):
+    bz_type: str
+    symbol: str
+    e_time: datetime
+    last_price: float
+    last_vol: float
+    change: float
+    change_percent: float
+    open: float
+    high: float
+    low: float
+    vol: float
+    qty: float
+    beg_time: datetime
+    end_time: datetime
+
+
+class CryptoTickerResponse(DojoModel):
+    total_num: int
+    data: List[CryptoTickerItem]
+
+
+class CryptoDepthItem(DojoModel):
+    bz_type: str
+    symbol: str
+    t_time: datetime
+    bid_prices: str
+    bid_qtys: str
+    ask_prices: str
+    ask_qtys: str
+
+
+class CryptoDepthResponse(DojoModel):
+    total_num: int
+    data: List[CryptoDepthItem]
+
+
+class CryptoKlineItem(DojoModel):
+    bz_type: str
+    symbol: str
+    kline_t: str
+    bar_beg_time: datetime
+    bar_end_time: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    vol: float
+    qty: float
+    cnt: int
+    vol_buy: float
+    qty_buy: float
+    is_closed: int
+
+
+class CryptoKlineResponse(DojoModel):
+    total_num: int
+    data: List[CryptoKlineItem]
+
+
+class CryptoMarkPriceItem(DojoModel):
+    bz_type: str
+    symbol: str
+    e_time: datetime
+    mark_price: float
+    index_price: float
+    funding_rate: float
+    next_funding_time: datetime
+
+
+class CryptoMarkPriceResponse(DojoModel):
+    total_num: int
+    data: List[CryptoMarkPriceItem]
+
+
+class CryptoFundingRateItem(DojoModel):
+    bz_type: str
+    symbol: str
+    funding_time: datetime
+    funding_rate: float
+    mark_price: float | None = None
+
+
+class CryptoFundingRateResponse(DojoModel):
+    total_num: int
+    data: List[CryptoFundingRateItem]
+
+
+class CryptoTopLongShortItem(DojoModel):
+    bz_type: str
+    symbol: str
+    long_short_ratio: float
+    long_position: float
+    short_position: float
+    net_positon: float
+    ts_datetime: datetime
+
+
+class CryptoTopLongShortResponse(DojoModel):
+    total_num: int
+    data: List[CryptoTopLongShortItem]

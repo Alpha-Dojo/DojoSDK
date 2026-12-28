@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from dojo.resources.cache import AsyncCache
     from dojo.resources.analysis import AsyncAnalysis
     from dojo.resources.etf import AsyncEtf
+    from dojo.resources.crypto import AsyncCrypto
     from dojo.resources.tags import AsyncTags
 
 from dojo.client.base import AsyncAPIClient
@@ -367,3 +368,10 @@ class AsyncDojo(AsyncAPIClient):
         from dojo.resources.etf import AsyncEtf
 
         return AsyncEtf(self)
+
+    @cached_property
+    def crypto(self) -> AsyncCrypto:
+        """Access the crypto resource namespace for cryptocurrency market data."""
+        from dojo.resources.crypto import AsyncCrypto
+
+        return AsyncCrypto(self)
