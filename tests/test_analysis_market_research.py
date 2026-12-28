@@ -807,7 +807,7 @@ async def test_source_language_omission_and_clear_in_both_transports(language):
     await async_analysis.create_market_research(body=root_body)
     for client in (sync, async_client):
         payload = client.post.call_args.kwargs["options"]["json"]
-        assert payload["research_type"] is None
+        assert "research_type" not in payload
         initial_result = payload["initial_result"]
         assert "local_metadata" not in initial_result
         assert ("source_lang" in initial_result) == bool(language)

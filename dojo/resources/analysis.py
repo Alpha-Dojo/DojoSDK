@@ -1,6 +1,14 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, Sequence
+from urllib.parse import quote
+from uuid import UUID
+
+import httpx
+
+from dojo._exceptions import APIResponseValidationError
+from dojo.client.base import APIResponse
+from dojo.types.research import ResearchMarks, ResearchMarkUpdate, ResearchSearch, ResearchSaveLookup, ResearchRevision, SaveReceipt
 from dojo._compat import model_dump, model_validate
 from dojo.resources.base import SyncAPIResource, AsyncAPIResource
 from dojo.types.models import (
@@ -17,6 +25,8 @@ from dojo.types.models import (
     SectorBriefExtractWriteRequest,
     SectorBriefExtractWriteResponse,
     ResearchAggregateResponse,
+    ResearchResultResponse,
+    ResearchResultSummaryListResponse,
     ResearchCreateRequest,
     ResearchUpdateRequest,
     ResearchDeleteResponse,
@@ -35,15 +45,151 @@ from dojo.types.models import (
 )
 
 
+def _result_payload(request: ResearchResultSnapshotRequest) -> dict[str, Any]:
+    optional = {"source_lang", "generation_source", "result_metadata", "review", "expected_revision", *ResearchMarks.model_fields}
+    # Keep legacy nullable snapshot fields, but don't invent marks or include subclass-only fields.
+    data = model_dump(request, mode="json", include=set(ResearchResultSnapshotRequest.model_fields),
+                      exclude=optional - request.model_fields_set)
+    for name in ("tags", "result_metadata"):
+        value = getattr(request, name)
+        if value is not None:
+            data[name] = model_dump(value, mode="json", exclude_unset=True)
+    return data
+
+
 def _research_write_payload(request: ResearchCreateRequest | ResearchResultSnapshotRequest) -> dict[str, Any]:
-    exclude: dict[str, set[str]] | set[str] | None = None
     if isinstance(request, ResearchCreateRequest):
-        initial_result = request.initial_result
-        if initial_result is not None and "source_lang" not in initial_result.model_fields_set:
-            exclude = {"initial_result": {"source_lang"}}
-    elif "source_lang" not in request.model_fields_set:
-        exclude = {"source_lang"}
-    return model_dump(request, exclude_none=False, exclude=exclude)
+        data = model_dump(request, mode="json", exclude_unset=True, exclude={"initial_result"})
+        data["visibility"] = request.visibility
+        if request.initial_result is not None:
+            data["initial_result"] = _result_payload(request.initial_result)
+        elif "initial_result" in request.model_fields_set:
+            data["initial_result"] = None
+        return data
+    return _result_payload(request)
+
+
+def _write_options(request):
+    create = isinstance(request, ResearchCreateRequest)
+    snapshot = request.initial_result if create else request
+    options = {"json": _research_write_payload(request)}
+    if not create:
+        request.check_write(update=False)
+    if not create or request.card_metadata is not None:
+        options["max_retries"] = 0
+    if snapshot is not None and snapshot.review:
+        if create:
+            _research_segment(request.research_uid)
+            options["json"]["status"] = request.status
+        return SaveReceipt, options
+    return (ResearchAggregateResponse if create else ResearchResultWriteResponse), options
+
+
+def _correction_options(body):
+    if isinstance(body, ResearchMarkUpdate) or (isinstance(body, dict) and body.keys() <= ResearchMarks.model_fields.keys()):
+        request = model_validate(ResearchMarkUpdate, body)
+        return {"json": model_dump(request, mode="json", exclude_unset=True), "max_retries": 0}
+    snapshot = model_validate(ResearchResultSnapshotRequest, body)
+    if snapshot.review:
+        raise ValueError("Signed corrections must be appended as a new result")
+    snapshot.check_write(update=True)
+    options = {"json": _result_payload(snapshot)}
+    if snapshot.model_fields_set & ResearchMarks.model_fields.keys():
+        options["max_retries"] = 0
+    return options
+
+
+def _list_response(params, default):
+    page_by = params.get("page_by", "research")
+    if page_by not in ("result", "research"):
+        raise ValueError("Invalid page_by")
+    if page_by == "research":
+        if "topic_ids" in params or "is_insight" in params:
+            raise ValueError("topic_ids and is_insight require page_by=result")
+        return default
+    if params.get("result_view") == "cover" or params.get("include_my_tags") or "is_editor_pick" in params:
+        raise ValueError("Card-only filters cannot be used with page_by=result")
+    if "topic_ids" in params:
+        ids = params["topic_ids"]
+        if isinstance(ids, str):
+            ids = ids.split(",")
+        if not 1 <= len(ids) <= 100:
+            raise ValueError("Expected 1 to 100 topic IDs")
+        params["topic_ids"] = ",".join(dict.fromkeys(str(UUID(str(item))) for item in ids))
+    return ResearchResultSummaryListResponse
+
+
+def _search_options(body):
+    request = model_validate(ResearchSearch, body)
+    result = ResearchResultSummaryListResponse if request.page_by == "result" else ResearchListResponse
+    return result, {"json": model_dump(request, mode="json", exclude_unset=True)}
+
+
+def _positive_id(value: int) -> int:
+    if type(value) is not int or value < 1:
+        raise ValueError("Expected a positive integer ID")
+    return value
+
+
+def _research_segment(value: str) -> str:
+    if not 1 <= len(value) <= 128 or value in (".", "..") or "/" in value or "\\" in value:
+        raise ValueError("Invalid research UID")
+    return quote(value, safe="")
+
+
+def _page_payload(response):
+    page = response.parsed_data if isinstance(response, APIResponse) else response
+    return page if isinstance(page, dict) else model_dump(page, mode="json", exclude_unset=True)
+
+
+def _signed_response(client, response, payload, model):
+    raw = response.raw_response if isinstance(response, APIResponse) else None
+    parsed = client._process_data(payload, model, response=raw)
+    return APIResponse(raw, parsed) if raw is not None else parsed
+
+
+def _save_lookup(client, response, operation_id):
+    page = _page_payload(response)
+    try:
+        (row,) = page["data"]
+        signed = row["result_review"]
+        request, receipt = signed["review"]["request"], signed["receipt"]
+        if receipt["operation_id"] != operation_id or receipt["result_id"] != row["result_id"] or receipt["research_uid"] != row["research_uid"]:
+            raise ValueError("Unexpected save receipt")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise APIResponseValidationError(getattr(response, "raw_response", None) or httpx.Response(200), page) from exc
+    return _signed_response(client, response, dict(request=request, receipt=receipt), ResearchSaveLookup)
+
+
+def _append_revision_page(version, response):
+    page = _page_payload(response)
+    entries = version["entries"]
+    try:
+        if not page["data"] or page["total_num"] != version["revision_id"]:
+            raise ValueError("Incomplete revision history")
+        for row in page["data"]:
+            signed = row["result_review"]
+            receipt = signed["receipt"]
+            owner = version.setdefault("owner_user_id", signed["actor_id"])
+            revision = len(entries) + 1
+            if (
+                signed["actor_id"] != owner
+                or signed["parent_revision"] != (len(entries) or None)
+                or not revision == signed["revision_id"] == receipt["revision_id"]
+                or not version["research_uid"] == row["research_uid"] == receipt["research_uid"]
+                or receipt["result_id"] != row["result_id"]
+                or revision > version["revision_id"]
+            ):
+                raise ValueError("Unexpected revision entry")
+            entries.append({
+                "receipt": receipt,
+                "review": signed["review"],
+                "parent_revision": signed["parent_revision"],
+                "outcome": row["outcome"],
+                "outcome_markdown": row["outcome_markdown"],
+            })
+    except (KeyError, TypeError, ValueError) as exc:
+        raise APIResponseValidationError(getattr(response, "raw_response", None) or httpx.Response(200), page) from exc
 
 
 class Analysis(SyncAPIResource):
@@ -133,6 +279,11 @@ class Analysis(SyncAPIResource):
         self,
         *,
         scope: Literal["public", "mine", "starred"] | None = None,
+        page_by: Literal["research", "result"] | None = None,
+        topic_ids: str | Sequence[str | UUID] | None = None,
+        is_insight: bool | None = None,
+        result_view: Literal["cover"] | None = None,
+        include_my_tags: bool | None = None,
         is_editor_pick: bool | None = None,
         sector_id: int | None = None,
         status: str | None = None,
@@ -149,12 +300,17 @@ class Analysis(SyncAPIResource):
         size: int | None = None,
         limit: int | None = None,
         offset: int | None = None,
-    ) -> ResearchListResponse:
+    ) -> ResearchListResponse | ResearchResultSummaryListResponse:
         """List public roots plus caller-owned roots; scope also supports the caller's starred view."""
         params = {
             key: value
             for key, value in {
                 "scope": scope,
+                "page_by": page_by,
+                "topic_ids": topic_ids,
+                "is_insight": is_insight,
+                "result_view": result_view,
+                "include_my_tags": include_my_tags,
                 "is_editor_pick": is_editor_pick,
                 "sector_id": sector_id,
                 "status": status,
@@ -176,13 +332,17 @@ class Analysis(SyncAPIResource):
         }
         return self._get(
             "/api/qdata/v1/analysis/research",
-            cast_to=ResearchListResponse,
+            cast_to=_list_response(params, ResearchListResponse),
             options={"params": params},
         )
 
     def list_public_market_research(
         self,
         *,
+        page_by: Literal["research", "result"] | None = None,
+        topic_ids: str | Sequence[str | UUID] | None = None,
+        is_insight: bool | None = None,
+        result_view: Literal["cover"] | None = None,
         is_editor_pick: bool | None = None,
         sector_id: int | None = None,
         status: str | None = None,
@@ -198,11 +358,15 @@ class Analysis(SyncAPIResource):
         size: int | None = None,
         limit: int | None = None,
         offset: int | None = None,
-    ) -> PublicResearchListResponse:
+    ) -> PublicResearchListResponse | ResearchResultSummaryListResponse:
         """List strictly public research; caller-owned private roots are never included."""
         params = {
             key: value
             for key, value in {
+                "page_by": page_by,
+                "topic_ids": topic_ids,
+                "is_insight": is_insight,
+                "result_view": result_view,
                 "is_editor_pick": is_editor_pick,
                 "sector_id": sector_id,
                 "status": status,
@@ -223,7 +387,7 @@ class Analysis(SyncAPIResource):
         }
         return self._get(
             "/api/qdata/v1/analysis/public_research",
-            cast_to=PublicResearchListResponse,
+            cast_to=_list_response(params, PublicResearchListResponse),
             options={"params": params},
         )
 
@@ -231,37 +395,82 @@ class Analysis(SyncAPIResource):
         self,
         *,
         body: ResearchCreateRequest | dict[str, Any],
-    ) -> ResearchAggregateResponse:
+    ) -> ResearchAggregateResponse | SaveReceipt:
         """Create one market research root, optionally bootstrapping its first result."""
         request = body if isinstance(body, ResearchCreateRequest) else model_validate(ResearchCreateRequest, body)
+        response, options = _write_options(request)
         return self._post(
             "/api/qdata/v1/analysis/research",
-            cast_to=ResearchAggregateResponse,
-            options={"json": _research_write_payload(request)},
+            cast_to=response,
+            options=options,
         )
 
     def update_market_research(self, research_uid: str, *, body: ResearchUpdateRequest | dict[str, Any]) -> ResearchAggregateResponse:
-        """Update supplied root fields only; this does not append a research result."""
+        """Update only supplied card fields without retrying. Editing card_metadata.question preserves signed revisions."""
         request = body if isinstance(body, ResearchUpdateRequest) else model_validate(ResearchUpdateRequest, body)
         return self._put(
             f"/api/qdata/v1/analysis/research/{research_uid}",
             cast_to=ResearchAggregateResponse,
-            options={"json": model_dump(request, exclude_unset=True), "max_retries": 0},
+            options={"json": model_dump(request, mode="json", exclude_unset=True), "max_retries": 0},
         )
 
     def get_market_research(
         self,
         research_uid: str,
         *,
+        include_my_tags: bool | None = None,
         result_content_fields: str | None = None,
     ) -> ResearchAggregateResponse:
         """Get one market research root with its latest result and effective timeline."""
         params = {"result_content_fields": result_content_fields} if result_content_fields is not None else {}
+        if include_my_tags is not None:
+            params["include_my_tags"] = include_my_tags
         return self._get(
             f"/api/qdata/v1/analysis/research/{research_uid}",
             cast_to=ResearchAggregateResponse,
             options={"params": params} if params else None,
         )
+
+    def get_market_research_result(
+        self, research_uid: str, result_id: int, *, result_content_fields: str | None = None, public: bool = False, include_review: bool = False,
+    ) -> ResearchResultResponse:
+        """Read one exact result, without consulting the card's latest result."""
+        collection = "public_research" if public else "research"
+        params = {"result_content_fields": result_content_fields} if result_content_fields is not None else {}
+        if include_review:
+            if public:
+                raise ValueError("Public results do not expose reviews")
+            params["include_review"] = True
+        return self._get(
+            f"/api/qdata/v1/analysis/{collection}/{_research_segment(research_uid)}/results/{_positive_id(result_id)}",
+            cast_to=ResearchResultResponse, options={"params": params} if params else None,
+        )
+
+    def search_market_research(
+        self, *, body: ResearchSearch | dict[str, Any],
+    ) -> ResearchListResponse | ResearchResultSummaryListResponse:
+        """Search across cards or results. All result filters apply to one result."""
+        response, options = _search_options(body)
+        return self._post("/api/qdata/v1/analysis/research/search", cast_to=response, options=options)
+
+    def get_market_research_save(self, operation_id: str) -> ResearchSaveLookup:
+        """Recover a save via the owner's result search, without replaying the write."""
+        if operation_id is None:
+            raise ValueError("Missing operation ID")
+        response = self.search_market_research(body={"page_by": "result", "operation_id": operation_id})
+        return _save_lookup(self._client, response, operation_id)
+
+    def get_market_research_revision(self, research_uid: str, revision_id: int) -> ResearchRevision:
+        """Read signed history through the requested version, following result pages."""
+        version = dict(research_uid=research_uid, revision_id=_positive_id(revision_id), entries=[])
+        page = 1
+        while len(version["entries"]) < revision_id:
+            response = self.list_market_research_results(
+                research_uid, through_revision=revision_id, include_review=True, result_content_fields="outcome,outcome_markdown", page=page, size=100,
+            )
+            _append_revision_page(version, response)
+            page += 1
+        return _signed_response(self._client, response, version, ResearchRevision)
 
     def delete_market_research(self, research_uid: str) -> ResearchDeleteResponse:
         """Soft-delete one market research root."""
@@ -284,8 +493,10 @@ class Analysis(SyncAPIResource):
         size: int | None = None,
         limit: int | None = None,
         offset: int | None = None,
+        through_revision: int | None = None,
+        include_review: bool = False,
     ) -> ResearchResultListResponse:
-        """List market research results, newest first."""
+        """List results, or read signed history in ascending revision order."""
         params = {
             key: value
             for key, value in {
@@ -302,8 +513,12 @@ class Analysis(SyncAPIResource):
             }.items()
             if value is not None
         }
+        if through_revision is not None:
+            params["through_revision"] = _positive_id(through_revision)
+        if include_review:
+            params["include_review"] = True
         return self._get(
-            f"/api/qdata/v1/analysis/research/{research_uid}/results",
+            f"/api/qdata/v1/analysis/research/{_research_segment(research_uid)}/results",
             cast_to=ResearchResultListResponse,
             options={"params": params},
         )
@@ -313,15 +528,16 @@ class Analysis(SyncAPIResource):
         research_uid: str,
         *,
         body: ResearchResultSnapshotRequest | dict[str, Any],
-    ) -> ResearchResultWriteResponse:
+    ) -> ResearchResultWriteResponse | SaveReceipt:
         """Append once with HTML outcome and required non-blank outcome_markdown; never retry an uncertain write."""
         request = body if isinstance(body, ResearchResultSnapshotRequest) else model_validate(ResearchResultSnapshotRequest, body)
+        if request.review:
+            research_uid = _research_segment(research_uid)
+        response, options = _write_options(request)
         return self._post(
             f"/api/qdata/v1/analysis/research/{research_uid}/results",
-            cast_to=ResearchResultWriteResponse,
-            # Explicit nulls are part of the producer contract and must be
-            # retained in the server's producer_payload.
-            options={"json": _research_write_payload(request), "max_retries": 0},
+            cast_to=response,
+            options=options,
         )
 
     def update_market_research_result(
@@ -329,14 +545,13 @@ class Analysis(SyncAPIResource):
         research_uid: str,
         result_id: int,
         *,
-        body: ResearchResultSnapshotRequest | dict[str, Any],
+        body: ResearchResultSnapshotRequest | ResearchMarkUpdate | dict[str, Any],
     ) -> ResearchResultWriteResponse:
-        """Correct a result with a complete snapshot. Keep its job_run_id unchanged."""
-        request = body if isinstance(body, ResearchResultSnapshotRequest) else model_validate(ResearchResultSnapshotRequest, body)
+        """Correct the full report or update only marks with their expected baselines."""
         return self._put(
             f"/api/qdata/v1/analysis/research/{research_uid}/results/{result_id}",
             cast_to=ResearchResultWriteResponse,
-            options={"json": _research_write_payload(request)},
+            options=_correction_options(body),
         )
 
     def replace_market_research_timeline(
@@ -761,6 +976,11 @@ class AsyncAnalysis(AsyncAPIResource):
         self,
         *,
         scope: Literal["public", "mine", "starred"] | None = None,
+        page_by: Literal["research", "result"] | None = None,
+        topic_ids: str | Sequence[str | UUID] | None = None,
+        is_insight: bool | None = None,
+        result_view: Literal["cover"] | None = None,
+        include_my_tags: bool | None = None,
         is_editor_pick: bool | None = None,
         sector_id: int | None = None,
         status: str | None = None,
@@ -777,12 +997,17 @@ class AsyncAnalysis(AsyncAPIResource):
         size: int | None = None,
         limit: int | None = None,
         offset: int | None = None,
-    ) -> ResearchListResponse:
+    ) -> ResearchListResponse | ResearchResultSummaryListResponse:
         """List roots asynchronously, optionally selecting public, mine, or starred."""
         params = {
             key: value
             for key, value in {
                 "scope": scope,
+                "page_by": page_by,
+                "topic_ids": topic_ids,
+                "is_insight": is_insight,
+                "result_view": result_view,
+                "include_my_tags": include_my_tags,
                 "is_editor_pick": is_editor_pick,
                 "sector_id": sector_id,
                 "status": status,
@@ -804,13 +1029,17 @@ class AsyncAnalysis(AsyncAPIResource):
         }
         return await self._get(
             "/api/qdata/v1/analysis/research",
-            cast_to=ResearchListResponse,
+            cast_to=_list_response(params, ResearchListResponse),
             options={"params": params},
         )
 
     async def list_public_market_research(
         self,
         *,
+        page_by: Literal["research", "result"] | None = None,
+        topic_ids: str | Sequence[str | UUID] | None = None,
+        is_insight: bool | None = None,
+        result_view: Literal["cover"] | None = None,
         is_editor_pick: bool | None = None,
         sector_id: int | None = None,
         status: str | None = None,
@@ -826,11 +1055,15 @@ class AsyncAnalysis(AsyncAPIResource):
         size: int | None = None,
         limit: int | None = None,
         offset: int | None = None,
-    ) -> PublicResearchListResponse:
+    ) -> PublicResearchListResponse | ResearchResultSummaryListResponse:
         """List strictly public research; caller-owned private roots are never included."""
         params = {
             key: value
             for key, value in {
+                "page_by": page_by,
+                "topic_ids": topic_ids,
+                "is_insight": is_insight,
+                "result_view": result_view,
                 "is_editor_pick": is_editor_pick,
                 "sector_id": sector_id,
                 "status": status,
@@ -851,7 +1084,7 @@ class AsyncAnalysis(AsyncAPIResource):
         }
         return await self._get(
             "/api/qdata/v1/analysis/public_research",
-            cast_to=PublicResearchListResponse,
+            cast_to=_list_response(params, PublicResearchListResponse),
             options={"params": params},
         )
 
@@ -859,37 +1092,82 @@ class AsyncAnalysis(AsyncAPIResource):
         self,
         *,
         body: ResearchCreateRequest | dict[str, Any],
-    ) -> ResearchAggregateResponse:
+    ) -> ResearchAggregateResponse | SaveReceipt:
         """Create one market research root, optionally bootstrapping its first result asynchronously."""
         request = body if isinstance(body, ResearchCreateRequest) else model_validate(ResearchCreateRequest, body)
+        response, options = _write_options(request)
         return await self._post(
             "/api/qdata/v1/analysis/research",
-            cast_to=ResearchAggregateResponse,
-            options={"json": _research_write_payload(request)},
+            cast_to=response,
+            options=options,
         )
 
     async def update_market_research(self, research_uid: str, *, body: ResearchUpdateRequest | dict[str, Any]) -> ResearchAggregateResponse:
-        """Update supplied root fields only, without replaying a failed write."""
+        """Update only supplied card fields without retrying. Editing card_metadata.question preserves signed revisions."""
         request = body if isinstance(body, ResearchUpdateRequest) else model_validate(ResearchUpdateRequest, body)
         return await self._put(
             f"/api/qdata/v1/analysis/research/{research_uid}",
             cast_to=ResearchAggregateResponse,
-            options={"json": model_dump(request, exclude_unset=True), "max_retries": 0},
+            options={"json": model_dump(request, mode="json", exclude_unset=True), "max_retries": 0},
         )
 
     async def get_market_research(
         self,
         research_uid: str,
         *,
+        include_my_tags: bool | None = None,
         result_content_fields: str | None = None,
     ) -> ResearchAggregateResponse:
         """Get one market research root with its latest result and effective timeline asynchronously."""
         params = {"result_content_fields": result_content_fields} if result_content_fields is not None else {}
+        if include_my_tags is not None:
+            params["include_my_tags"] = include_my_tags
         return await self._get(
             f"/api/qdata/v1/analysis/research/{research_uid}",
             cast_to=ResearchAggregateResponse,
             options={"params": params} if params else None,
         )
+
+    async def get_market_research_result(
+        self, research_uid: str, result_id: int, *, result_content_fields: str | None = None, public: bool = False, include_review: bool = False,
+    ) -> ResearchResultResponse:
+        """Read one exact result, without consulting the card's latest result."""
+        collection = "public_research" if public else "research"
+        params = {"result_content_fields": result_content_fields} if result_content_fields is not None else {}
+        if include_review:
+            if public:
+                raise ValueError("Public results do not expose reviews")
+            params["include_review"] = True
+        return await self._get(
+            f"/api/qdata/v1/analysis/{collection}/{_research_segment(research_uid)}/results/{_positive_id(result_id)}",
+            cast_to=ResearchResultResponse, options={"params": params} if params else None,
+        )
+
+    async def search_market_research(
+        self, *, body: ResearchSearch | dict[str, Any],
+    ) -> ResearchListResponse | ResearchResultSummaryListResponse:
+        """Search across cards or results. All result filters apply to one result."""
+        response, options = _search_options(body)
+        return await self._post("/api/qdata/v1/analysis/research/search", cast_to=response, options=options)
+
+    async def get_market_research_save(self, operation_id: str) -> ResearchSaveLookup:
+        """Recover a save via the owner's result search, without replaying the write."""
+        if operation_id is None:
+            raise ValueError("Missing operation ID")
+        response = await self.search_market_research(body={"page_by": "result", "operation_id": operation_id})
+        return _save_lookup(self._client, response, operation_id)
+
+    async def get_market_research_revision(self, research_uid: str, revision_id: int) -> ResearchRevision:
+        """Read signed history through the requested version, following result pages."""
+        version = dict(research_uid=research_uid, revision_id=_positive_id(revision_id), entries=[])
+        page = 1
+        while len(version["entries"]) < revision_id:
+            response = await self.list_market_research_results(
+                research_uid, through_revision=revision_id, include_review=True, result_content_fields="outcome,outcome_markdown", page=page, size=100,
+            )
+            _append_revision_page(version, response)
+            page += 1
+        return _signed_response(self._client, response, version, ResearchRevision)
 
     async def delete_market_research(self, research_uid: str) -> ResearchDeleteResponse:
         """Soft-delete one market research root."""
@@ -912,8 +1190,10 @@ class AsyncAnalysis(AsyncAPIResource):
         size: int | None = None,
         limit: int | None = None,
         offset: int | None = None,
+        through_revision: int | None = None,
+        include_review: bool = False,
     ) -> ResearchResultListResponse:
-        """List market research results, newest first asynchronously."""
+        """List results, or read signed history in ascending revision order."""
         params = {
             key: value
             for key, value in {
@@ -930,8 +1210,12 @@ class AsyncAnalysis(AsyncAPIResource):
             }.items()
             if value is not None
         }
+        if through_revision is not None:
+            params["through_revision"] = _positive_id(through_revision)
+        if include_review:
+            params["include_review"] = True
         return await self._get(
-            f"/api/qdata/v1/analysis/research/{research_uid}/results",
+            f"/api/qdata/v1/analysis/research/{_research_segment(research_uid)}/results",
             cast_to=ResearchResultListResponse,
             options={"params": params},
         )
@@ -941,13 +1225,16 @@ class AsyncAnalysis(AsyncAPIResource):
         research_uid: str,
         *,
         body: ResearchResultSnapshotRequest | dict[str, Any],
-    ) -> ResearchResultWriteResponse:
+    ) -> ResearchResultWriteResponse | SaveReceipt:
         """Append once with HTML outcome and required non-blank outcome_markdown asynchronously, without retries."""
         request = body if isinstance(body, ResearchResultSnapshotRequest) else model_validate(ResearchResultSnapshotRequest, body)
+        if request.review:
+            research_uid = _research_segment(research_uid)
+        response, options = _write_options(request)
         return await self._post(
             f"/api/qdata/v1/analysis/research/{research_uid}/results",
-            cast_to=ResearchResultWriteResponse,
-            options={"json": _research_write_payload(request), "max_retries": 0},
+            cast_to=response,
+            options=options,
         )
 
     async def update_market_research_result(
@@ -955,14 +1242,13 @@ class AsyncAnalysis(AsyncAPIResource):
         research_uid: str,
         result_id: int,
         *,
-        body: ResearchResultSnapshotRequest | dict[str, Any],
+        body: ResearchResultSnapshotRequest | ResearchMarkUpdate | dict[str, Any],
     ) -> ResearchResultWriteResponse:
-        """Correct a result with a complete snapshot. Keep its job_run_id unchanged."""
-        request = body if isinstance(body, ResearchResultSnapshotRequest) else model_validate(ResearchResultSnapshotRequest, body)
+        """Correct the full report or update only marks with their expected baselines."""
         return await self._put(
             f"/api/qdata/v1/analysis/research/{research_uid}/results/{result_id}",
             cast_to=ResearchResultWriteResponse,
-            options={"json": _research_write_payload(request)},
+            options=_correction_options(body),
         )
 
     async def replace_market_research_timeline(

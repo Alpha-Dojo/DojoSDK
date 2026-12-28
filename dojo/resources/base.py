@@ -40,11 +40,16 @@ class SyncAPIResource:
 
     def _request(self, method: str, path: str, *, cast_to: Any, options: dict[str, Any] | None = None) -> Any:
         opts = self._add_raw(options) if self._is_raw else (options or {})
-        logger.debug(f"Request: {method} {path} | cast_to: {cast_to} | options: {opts}")
+        private = path.startswith(("/api/qdata/v1/tags", "/api/qdata/v1/analysis/research"))
+        if not private:
+            logger.debug(f"Request: {method} {path} | cast_to: {cast_to} | options: {opts}")
         client_func = getattr(self._client, method.lower())
         try:
             return client_func(path, cast_to=cast_to, options=opts)
         except Exception as e:
+            if private:
+                logger.error(f"QData {method} failed: {type(e).__name__}")
+                raise
             err_msg = f"Request error: {method} {path} | Error: {e}"
             if hasattr(e, "body") and getattr(e, "body") is not None:
                 err_msg += f" | Body: {getattr(e, 'body')}"
@@ -73,11 +78,16 @@ class AsyncAPIResource:
 
     async def _request(self, method: str, path: str, *, cast_to: Any, options: dict[str, Any] | None = None) -> Any:
         opts = self._add_raw(options) if self._is_raw else (options or {})
-        logger.debug(f"Request: {method} {path} | cast_to: {cast_to} | options: {opts}")
+        private = path.startswith(("/api/qdata/v1/tags", "/api/qdata/v1/analysis/research"))
+        if not private:
+            logger.debug(f"Request: {method} {path} | cast_to: {cast_to} | options: {opts}")
         client_func = getattr(self._client, method.lower())
         try:
             return await client_func(path, cast_to=cast_to, options=opts)
         except Exception as e:
+            if private:
+                logger.error(f"QData {method} failed: {type(e).__name__}")
+                raise
             err_msg = f"Request error: {method} {path} | Error: {e}"
             if hasattr(e, "body") and getattr(e, "body") is not None:
                 err_msg += f" | Body: {getattr(e, 'body')}"

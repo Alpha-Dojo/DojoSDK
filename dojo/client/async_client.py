@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from dojo.resources.analysis import AsyncAnalysis
     from dojo.resources.etf import AsyncEtf
     from dojo.resources.crypto import AsyncCrypto
+    from dojo.resources.tags import AsyncTags
 
 from dojo.client.base import AsyncAPIClient
 from dojo._exceptions import DojoError, OfflineDataNotAvailableError
@@ -54,7 +55,7 @@ class AsyncDojo(AsyncAPIClient):
             The token used to authenticate requests. If not provided, it is loaded
             from the DOJO_API_KEY environment variable.
         anonymous : bool, default False
-            Read only the public research list without credentials. Ignores API keys
+            Read public research and shared tag catalogs without credentials. Ignores API keys
             and strips Authorization/Cookie; protected operations are rejected locally.
         base_url : str, optional
             The base URL of the Dojo API. Defaults to https://api.flowhale.ai.
@@ -346,6 +347,13 @@ class AsyncDojo(AsyncAPIClient):
         from dojo.resources.market_data import AsyncInstruments
 
         return AsyncInstruments(self)
+
+    @cached_property
+    def tags(self) -> AsyncTags:
+        """Read shared tag catalogs and manage the current user's personal tags."""
+        from dojo.resources.tags import AsyncTags
+
+        return AsyncTags(self)
 
     @cached_property
     def analysis(self) -> AsyncAnalysis:
